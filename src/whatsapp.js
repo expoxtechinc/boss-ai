@@ -8,7 +8,10 @@ const {
 } = require("@whiskeysockets/baileys");
 
 const pino = require("pino");
+const qrcode = require("qrcode-terminal");
 const askAI = require("./aiRouter");
+
+let reconnecting = false;
 
 async function startWhatsApp() {
 
@@ -17,90 +20,162 @@ async function startWhatsApp() {
   const { version } = await fetchLatestBaileysVersion();
 
   const sock = makeWASocket({
+
     version,
+
     auth: state,
-    logger: pino({ level: "silent" }),
+
+    logger: pino({
+      level: "silent"
+    }),
+
     browser: [
       "BossNews AI",
       "Chrome",
       "1.0.0"
     ],
-    generateHighQualityLinkPreview: true
+
+    markOnlineOnConnect: false,
+
+    syncFullHistory: false
+
   });
 
 
-  sock.ev.on("creds.update", saveCreds);
+  sock.ev.on(
+    "creds.update",
+    saveCreds
+  );
 
 
   sock.ev.on(
     "connection.update",
-    ({ connection, qr, lastDisconnect }) => {
+    async(update)=>{
 
-      if (qr) {
-        console.log("SCAN THIS QR CODE TO CONNECT:");
-        console.log(qr);
+      const {
+        connection,
+        qr,
+        lastDisconnect
+      } = update;
+
+
+      if(qr){
+
+        console.log("Scan this QR:");
+
+        qrcode.generate(
+          qr,
+          {
+            small:true
+          }
+        );
+
       }
 
 
-      if (connection === "open") {
-        console.log("BossNews AI WhatsApp Connected ✅");
-      }
+      if(connection==="open"){
 
-
-      if (connection === "close") {
-
-        const status =
-          lastDisconnect?.error?.output?.statusCode;
+        reconnecting=false;
 
         console.log(
-          "WhatsApp closed:",
+          "BossNews AI WhatsApp Connected ✅"
+        );
+
+      }
+
+
+      if(connection==="close"){
+
+        const status =
+        lastDisconnect
+        ?.error
+        ?.output
+        ?.statusCode;
+
+
+        console.log(
+          "WhatsApp disconnected:",
           status
         );
 
 
-        if (status !== DisconnectReason.loggedOut) {
+        if(
+          status !== DisconnectReason.loggedOut &&
+          !reconnecting
+        ){
+
+          reconnecting=true;
 
           console.log(
-            "Reconnecting WhatsApp..."
+            "Reconnecting in 5 seconds..."
           );
 
-          setTimeout(() => {
-            startWhatsApp();
-          }, 5000);
 
-        } else {
+          setTimeout(()=>{
+
+            startWhatsApp();
+
+          },5000);
+
+        }
+        else{
 
           console.log(
             "Logged out. Delete sessions and scan again."
           );
 
         }
+
       }
+
 
     }
   );
 
 
+
   sock.ev.on(
     "messages.upsert",
-    async ({ messages }) => {
+    async({messages,type})=>{
+
+
+      if(type !== "notify")
+      return;
+
 
       const msg = messages[0];
 
-      if (!msg.message) return;
+
+      if(!msg.message)
+      return;
+
+
+      const from = msg.key.remoteJid;
+
+
+      // Ignore status updates
+      if(from === "status@broadcast")
+      return;
+
+
 
       const text =
-        msg.message.conversation ||
-        msg.message.extendedTextMessage?.text ||
-        "";
+      msg.message.conversation ||
+      msg.message.extendedTextMessage?.text ||
+      "";
 
-      const sender = msg.key.remoteJid;
+
+
+      if(!text.trim())
+      return;
+
 
 
       console.log(
         "Message from:",
-        sender
+        from
       );
+
 
       console.log(
         "Text:",
@@ -108,18 +183,19 @@ async function startWhatsApp() {
       );
 
 
-      if (!text) return;
+
+      try{
 
 
-      try {
+        const reply =
+        await askAI(text);
 
-        const reply = await askAI(text);
 
 
-        if (reply) {
+        if(reply){
 
           await sock.sendMessage(
-            sender,
+            from,
             {
               text: reply
             }
@@ -127,14 +203,18 @@ async function startWhatsApp() {
 
         }
 
-      } catch(error){
+
+      }
+      catch(error){
 
         console.log(
-          "AI Error:",
+          "Reply error:",
           error.message
         );
 
+
       }
+
 
     }
   );
@@ -143,4 +223,4 @@ async function startWhatsApp() {
 }
 
 
-startWhatsApp();
+module.exports = startWhatsApp;

@@ -1,16 +1,12 @@
 {
   "name": "bossnews-ai",
   "version": "1.0.0",
-  "description": "",
+  "description": "BossNews AI WhatsApp Bot",
   "main": "src/index.js",
-  "scripts": {
-    "start": "node src/index.js",
-    "test": "echo \"Error: no test specified\" && exit 1"
-  },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
   "type": "commonjs",
+  "scripts": {
+    "start": "node src/index.js"
+  },
   "dependencies": {
     "@whiskeysockets/baileys": "^7.0.0-rc14",
     "axios": "^1.19.0",
