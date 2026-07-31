@@ -4,24 +4,24 @@ const {
   default: makeWASocket,
   useMultiFileAuthState,
   DisconnectReason,
-  fetchLatestBaileysVersion
+  delay
 } = require("@whiskeysockets/baileys");
 
 const pino = require("pino");
 const qrcode = require("qrcode-terminal");
+
 const askAI = require("./aiRouter");
 
 let reconnecting = false;
 
+
 async function startWhatsApp() {
 
-  const { state, saveCreds } = await useMultiFileAuthState("./sessions");
+  const { state, saveCreds } =
+    await useMultiFileAuthState("./sessions");
 
-  const { version } = await fetchLatestBaileysVersion();
 
   const sock = makeWASocket({
-
-    version,
 
     auth: state,
 
@@ -29,23 +29,25 @@ async function startWhatsApp() {
       level: "silent"
     }),
 
-    browser: [
+    browser:[
       "BossNews AI",
       "Chrome",
       "1.0.0"
     ],
 
-    markOnlineOnConnect: false,
+    syncFullHistory:false,
 
-    syncFullHistory: false
+    markOnlineOnConnect:false
 
   });
+
 
 
   sock.ev.on(
     "creds.update",
     saveCreds
   );
+
 
 
   sock.ev.on(
@@ -59,9 +61,10 @@ async function startWhatsApp() {
       } = update;
 
 
+
       if(qr){
 
-        console.log("Scan this QR:");
+        console.log("Scan QR:");
 
         qrcode.generate(
           qr,
@@ -71,6 +74,7 @@ async function startWhatsApp() {
         );
 
       }
+
 
 
       if(connection==="open"){
@@ -84,7 +88,9 @@ async function startWhatsApp() {
       }
 
 
+
       if(connection==="close"){
+
 
         const status =
         lastDisconnect
@@ -95,52 +101,54 @@ async function startWhatsApp() {
 
         console.log(
           "WhatsApp disconnected:",
-          status
+          status || "unknown"
         );
 
 
         if(
-          status !== DisconnectReason.loggedOut &&
-          !reconnecting
+          status === DisconnectReason.loggedOut
         ){
-
-          reconnecting=true;
-
-          console.log(
-            "Reconnecting in 5 seconds..."
-          );
-
-
-          setTimeout(()=>{
-
-            startWhatsApp();
-
-          },5000);
-
-        }
-        else{
 
           console.log(
             "Logged out. Delete sessions and scan again."
           );
 
+          return;
+
+        }
+
+
+
+        if(!reconnecting){
+
+          reconnecting=true;
+
+
+          console.log(
+            "Reconnecting..."
+          );
+
+
+          await delay(5000);
+
+
+          startWhatsApp();
+
         }
 
       }
 
-
     }
+
   );
+
+
 
 
 
   sock.ev.on(
     "messages.upsert",
-    async({messages,type})=>{
-
-
-      if(type !== "notify")
-      return;
+    async({messages})=>{
 
 
       const msg = messages[0];
@@ -150,12 +158,14 @@ async function startWhatsApp() {
       return;
 
 
-      const from = msg.key.remoteJid;
 
-
-      // Ignore status updates
-      if(from === "status@broadcast")
+      if(msg.key.fromMe)
       return;
+
+
+
+      const sender =
+      msg.key.remoteJid;
 
 
 
@@ -173,7 +183,7 @@ async function startWhatsApp() {
 
       console.log(
         "Message from:",
-        from
+        sender
       );
 
 
@@ -192,32 +202,37 @@ async function startWhatsApp() {
 
 
 
-        if(reply){
-
-          await sock.sendMessage(
-            from,
-            {
-              text: reply
-            }
-          );
-
-        }
+        await sock.sendMessage(
+          sender,
+          {
+            text:reply
+          }
+        );
 
 
-      }
-      catch(error){
+      }catch(error){
 
         console.log(
-          "Reply error:",
+          "Message error:",
           error.message
         );
 
+
+        await sock.sendMessage(
+          sender,
+          {
+            text:
+            "⚠️ BossNews AI error. Try again."
+          }
+        );
 
       }
 
 
     }
+
   );
+
 
 
 }
